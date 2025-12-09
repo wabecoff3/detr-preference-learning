@@ -1,9 +1,11 @@
 import torch
 import torch.nn as nn
 import os
+import sys
 import numpy as np
 import matplotlib.pyplot as plt
 from torch.optim import AdamW
+from tqdm.auto import tqdm
 from models.losses.detr_loss import compute_sample_loss
 
 
@@ -248,10 +250,28 @@ class DETRTrainer:
         self.hist = []
         self.hist_detailed_losses = []
 
-        for epoch in range(self.epochs):
-            for batch_idx, (input_, (tgt_cl, tgt_bbox, tgt_mask, _)) in enumerate(
-                self.train_loader
-            ):
+        epoch_pbar = tqdm(
+            range(self.epochs), 
+            desc="Training", 
+            unit="epoch", 
+            file=sys.stdout,
+            mininterval=0.1,
+            maxinterval=1.0,
+            dynamic_ncols=True
+        )
+        for epoch in epoch_pbar:
+            batch_pbar = tqdm(
+                enumerate(self.train_loader),
+                total=len(self.train_loader),
+                desc=f"Epoch {epoch+1}/{self.epochs}",
+                leave=False,
+                unit="batch",
+                file=sys.stdout,
+                mininterval=0.1,
+                maxinterval=1.0,
+                dynamic_ncols=True,
+            )
+            for batch_idx, (input_, (tgt_cl, tgt_bbox, tgt_mask, _)) in batch_pbar:
                 # Move data to device
                 input_ = input_.to(self.device)
                 tgt_cl = tgt_cl.to(self.device)
@@ -305,6 +325,17 @@ class DETRTrainer:
                 box_losses = torch.cat((box_losses, loss_bbox_batch.unsqueeze(0)))
                 giou_losses = torch.cat((giou_losses, loss_giou_batch.unsqueeze(0)))
 
+                # Update batch progress bar with current loss
+                batch_pbar.set_postfix(
+                    {
+                        "loss": f"{loss.item():.4f}",
+                        "cls": f"{loss_class_batch.item():.4f}",
+                        "bbox": f"{loss_bbox_batch.item():.4f}",
+                        "giou": f"{loss_giou_batch.item():.4f}",
+                    }
+                )
+                batch_pbar.refresh()  # Force immediate update
+
             # If the epoch is done check if it's time to log the training metrics...
             # Then check if it's time to save a checkpoint..
             self.log_epoch_losses(
@@ -315,3 +346,8 @@ class DETRTrainer:
                 giou_losses=giou_losses,
             )
             self.save_checkpoint(epoch=epoch)
+
+            # Update epoch progress bar with epoch-level metrics
+            if (epoch + 1) % self.log_freq == 0:
+                epoch_loss_avg = losses[-self.num_train_batches :].mean().item()
+                epoch_pbar.set_postfix({"avg_loss": f"{epoch_loss_avg:.4f}"})

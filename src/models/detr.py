@@ -100,7 +100,7 @@ class DETR(nn.Module):
         self.linear_class = nn.Linear(d_model, n_classes)
         self.linear_bbox = nn.Linear(d_model, 4)
 
-    def forward(self, x):
+    def forward(self, x, return_intermediates: bool = False):
         # Pass inputs through the CNN backbone...
         tokens = self.backbone(x)["layer4"]
 
@@ -131,5 +131,9 @@ class DETR(nn.Module):
         # Stack and return
         class_preds = torch.stack(class_preds, dim=1)
         bbox_preds = torch.stack(bbox_preds, dim=1)
+
+        if return_intermediates:
+            # Return encoder features and final query embeddings for reward model
+            return class_preds, bbox_preds, out_encoder, queries
 
         return class_preds, bbox_preds

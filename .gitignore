@@ -1,3 +1,52 @@
+# Data and weights
 data/
 weights/
-__pycache__
+*.pt
+*.pth
+*.ckpt
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Experiments and outputs
+experiments/
+outputs/
+logs/
+runs/
+*.log
+wandb/
+mlruns/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.venv/
+venv/
+env/
+*.env
+
+# Misc
+*.bak
+*.tmp

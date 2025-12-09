@@ -50,16 +50,23 @@ def compute_sample_loss(
     # Negative sign here because we want the maximum magnitude
     C_classes = -o_probs[..., valid_gt_classes]
 
+    # Clamp box coordinates to valid ranges to prevent invalid GIoU computations
+    o_bbox_clamped = torch.clamp(o_bbox, min=0.0, max=1.0)
+    valid_gt_boxes_clamped = torch.clamp(valid_gt_boxes, min=0.0, max=1.0)
+
     # Positive sign here because we want to shrink the l1-norm
-    C_boxes = torch.cdist(o_bbox, valid_gt_boxes, p=1)
+    C_boxes = torch.cdist(o_bbox_clamped, valid_gt_boxes_clamped, p=1)
 
     # Negative sign here because we want the maximum magnitude
     C_giou = -ops.generalized_box_iou(
-        ops.box_convert(o_bbox, in_fmt="cxcywh", out_fmt="xyxy"),
-        ops.box_convert(valid_gt_boxes, in_fmt="cxcywh", out_fmt="xyxy"),
+        ops.box_convert(o_bbox_clamped, in_fmt="cxcywh", out_fmt="xyxy"),
+        ops.box_convert(valid_gt_boxes_clamped, in_fmt="cxcywh", out_fmt="xyxy"),
     )
 
     C_total = 1 * C_classes + 5 * C_boxes + 2 * C_giou
+
+    # Replace NaN/Inf values with large finite numbers to prevent linear_sum_assignment errors
+    C_total = torch.where(torch.isfinite(C_total), C_total, torch.tensor(1e10, device=C_total.device, dtype=C_total.dtype))
 
     # Convert the tensor to numpy array
     C_total = C_total.cpu().detach().numpy()
@@ -82,20 +89,25 @@ def compute_sample_loss(
     num_boxes = len(valid_gt_boxes)
 
     # Compute the L1 loss for the boxes..
-
-    loss_bbox = F.l1_loss(o_bbox[o_ixs], valid_gt_boxes, reduction="sum") / num_boxes
+    o_bbox_matched = torch.clamp(o_bbox[o_ixs], min=0.0, max=1.0)
+    valid_gt_boxes_matched = torch.clamp(valid_gt_boxes, min=0.0, max=1.0)
+    
+    loss_bbox = F.l1_loss(o_bbox_matched, valid_gt_boxes_matched, reduction="sum") / num_boxes
 
     # Get the GIoU matrix
     target_gIoU = ops.generalized_box_iou(
-        ops.box_convert(o_bbox[o_ixs], in_fmt="cxcywh", out_fmt="xyxy"),
-        ops.box_convert(valid_gt_boxes, in_fmt="cxcywh", out_fmt="xyxy"),
+        ops.box_convert(o_bbox_matched, in_fmt="cxcywh", out_fmt="xyxy"),
+        ops.box_convert(valid_gt_boxes_matched, in_fmt="cxcywh", out_fmt="xyxy"),
     )
 
     # Compute GIoU loss
 
     # Get only the matrix diagonal from the GIoU matrix (num_queries, num_gt_boxes) that contains
     # the bipartite pairs and transform gIoU into a loss (1- GIoU).
-    loss_giou = 1 - torch.diag(target_gIoU).mean()
+    giou_diag = torch.diag(target_gIoU)
+    # Replace NaN/Inf values with 0 (worst case GIoU) to prevent invalid loss
+    giou_diag = torch.where(torch.isfinite(giou_diag), giou_diag, torch.tensor(0.0, device=giou_diag.device, dtype=giou_diag.dtype))
+    loss_giou = 1 - giou_diag.mean()
 
     # Calculate the class cross-entropy (pad with 91 (empty for COCO) for non-existent labels)
     queries_classes_label = torch.full(o_probs.shape[:1], empty_class_id, device=device)
